@@ -25,9 +25,9 @@ def test_mathpix_real(tmp_data, tmp_path):
     t = time.perf_counter()
     q1 = store.add_manual_crop(pr.id, 1, Box(x0=150, y0=440, x1=1500, y1=600), "question")["question"]
     took = time.perf_counter() - t
-    assert q1["read_by"] == "Mathpix", q1["review_reasons"]
+    assert q1["read_by"] == "online", q1["review_reasons"]
     assert q1["q_no"] == 1 and len(q1["options"]) == 4
     assert "kinetic energy" in q1["text"]
     print(f"Mathpix question 1: {took:.2f} s")
     q3 = store.add_manual_crop(pr.id, 1, Box(x0=150, y0=1100, x1=1500, y1=1830), "question")["question"]
-    assert q3["read_by"] == "Mathpix" and len(q3["diagram_paths"]) == 1 and len(q3["options"]) == 4
+    assert q3["read_by"] == "online" and len(q3["diagram_paths"]) == 1 and len(q3["options"]) == 4

@@ -1,6 +1,6 @@
 "use strict";
 // GENPREP · Exam Question Builder (frontend). The server (examocr/api) is unchanged: every box
-// the user draws is cut from the original page and read by Mathpix in the background.
+// the user draws is cut from the original page and read online in the background.
 const $ = (s) => document.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const api = async (url, opts = {}) => {
@@ -29,6 +29,9 @@ const TYPE_NAMES = { mcq: "MCQ (one answer)", multi_correct: "Multiple correct",
   arrange: "Arrange in order", other: "Other" };
 const TYPE_SHORT = { mcq: "MCQ", multi_correct: "Multi-correct", numerical: "Numerical", match: "Match", assertion_reason: "A–R",
   statement: "Statements", paragraph: "Paragraph", diagram: "Diagram", arrange: "Arrange", other: "Other" };
+const KIND_NAMES = { question: "Question", part: "Part", diagram: "Diagram", table: "Table", option_image: "Image option",
+  passage: "Passage", section: "Section", header: "Header", instructions: "Instructions", recrop: "New box" };
+const kindName = (k) => KIND_NAMES[k] || k;
 
 // ------------------------------------------------------------------ browser storage
 // Drafts, answer keys and the test live in this browser only (the server has no fields for them).
@@ -125,7 +128,7 @@ async function loadHome() {
     $("#exam").innerHTML = exams.map((e) => `<option>${esc(e)}</option>`).join("");
     if (exams.includes(keep)) $("#exam").value = keep;
   } catch (e) { toast(e.message, "bad"); }
-  showMathpixStatus();
+  showReaderStatus();
   try { PAPERS = await api("/api/projects"); } catch (e) { PAPERS = []; toast(e.message, "bad"); }
   renderPapers();
 }
@@ -149,21 +152,10 @@ function renderHomeStats() {
 }
 $("#paper-search").addEventListener("input", renderPapers);
 
-let MX = null;                                    // Mathpix status: key set? usage this month
-async function showMathpixStatus() {
-  try { MX = await api("/api/mathpix"); } catch { return; }
+let MX = null;                                    // reader status: set up? usage this month (not shown on the page)
+async function showReaderStatus() {
+  try { MX = await api("/api/reader"); } catch { return; }
   renderHomeStats();
-  const el = $("#mathpix-status");
-  if (!el) return;
-  $("#rc-price").textContent = `₹${MX.price_inr}`;
-  const rs = (v) => "₹" + Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-  const used = `This month: ${MX.images} question${MX.images === 1 ? "" : "s"} · ${rs(MX.inr)}` + (MX.limit_usd ? ` of ${rs(MX.limit_inr)} limit` : "");
-  el.innerHTML = MX.configured
-    ? `⚡ Mathpix key is set. ${esc(used)}.` + (MX.limit_reached
-      ? " <b>This month's limit is reached: boxes can't be read until it is raised (mathpix: monthly_limit_usd in configs/default.yaml).</b>" : "")
-    : "⚡ <b>Mathpix key not set: boxes can't be read until it is.</b> In PowerShell: " +
-      "<code>setx MATHPIX_APP_ID \"…\"</code> and <code>setx MATHPIX_APP_KEY \"…\"</code>";
-  el.innerHTML += MX.word_upload ? "" : " · Word files need <a href=\"https://www.libreoffice.org\" target=\"_blank\">LibreOffice</a> on this computer.";
 }
 $("#projects").addEventListener("click", (e) => { const el = e.target.closest("[data-open]"); if (el) openProject(el.dataset.open); });
 
@@ -250,6 +242,7 @@ async function openProject(id, keepPage = false) {
     $("#q-subject-filter").innerHTML = `<option value="">All subjects</option>` + all.map((s) => `<option>${esc(s)}</option>`).join("");
     $("#draw-kind").value = P.mode === "manual" ? "question" : "";
     $("#overlay").classList.toggle("drawing", !!drawMode());
+    syncTools();
   }
   const ps = P.crops.filter((c) => c.kind === "passage" && !c.superseded);
   const popts = `<option value="">none</option>` + ps.map((c) => `<option value="${esc(c.passage_id)}">${esc(c.passage_id)}: ${esc(c.text.slice(0, 30))}</option>`).join("");
@@ -268,8 +261,8 @@ async function openProject(id, keepPage = false) {
   setTimeout(() => preloadKetcher(), 2000);
 }
 
-async function showUsagePill() {               // keeps the Mathpix status (price per read) up to date
-  try { MX = await api("/api/mathpix"); } catch { return; }
+async function showUsagePill() {               // keeps the reader status (price per read) up to date
+  try { MX = await api("/api/reader"); } catch { return; }
 }
 
 // ---- background reading: boxes appear at once; their text arrives when the reader is done
@@ -287,7 +280,7 @@ function scheduleReadPoll() {
   }
   b.hidden = !busy;
   b.textContent = n > 1 ? `⏳ reading ${n} boxes in the background…` : "⏳ reading in the background…";
-  if (busy) readTimer = setTimeout(refreshReading, 300);   // Mathpix: the text arrives in ~1-3 s
+  if (busy) readTimer = setTimeout(refreshReading, 300);   // the text arrives in ~1-3 s
 }
 async function refreshReading() {
   if (!P) return;
@@ -301,7 +294,7 @@ async function refreshReading() {
   if (q && before[q.id] !== q.status) {                  // only when ITS reading finished: never wipe typing
     renderDetail();
     if (q.status === "ready") toast(`Q${q.q_no ?? "?"} read${q.read_seconds != null ? ` in ${q.read_seconds} s` : ""}. Check it, then Save question.`, "ok");
-    else if (q.status === "error") toast(`Mathpix could not read Q${q.q_no ?? "?"}: ${q.read_error || "unknown error"}`, "bad");
+    else if (q.status === "error") toast(`Could not read Q${q.q_no ?? "?"}: ${q.read_error || "unknown error"}`, "bad");
   }
   if (Object.values(before).includes("reading")) showUsagePill();
   scheduleReadPoll();
@@ -329,8 +322,8 @@ function showRoundtrip(rt) {
     return;
   }
   el.textContent = rt.ok && !rt.hash_errors.length
-    ? "Round-trip check passed: crops pasted back match the original pages, nothing lost."
-    : `Round-trip check: ${rt.hash_errors.length} hash errors, ${lost} uncropped ink regions` +
+    ? "Crop check passed: crops pasted back match the original pages, nothing lost."
+    : `Crop check: ${rt.hash_errors.length} hash errors, ${lost} uncropped ink regions` +
       (rt.pages.some((p) => !p.pixel_equal) ? ", pixel mismatch found" : "") + ". Uncropped regions are outlined in red.";
 }
 
@@ -355,18 +348,18 @@ function renderPage() {
     const q = qByCrop[c.id] || P.questions.find((x) => x.id === c.parent_id);
     const d = document.createElement("div");
     const reading = (c.kind === "question" && q?.status === "reading") || c.status === "reading";
-    const failed = (c.kind === "question" && q?.status === "error") || c.status === "error";   // Mathpix could not read it
+    const failed = (c.kind === "question" && q?.status === "error") || c.status === "error";   // could not be read
     d.className = "box" + (q?.needs_review && c.kind === "question" ? " review" : "") + (q && q.id === selected ? " sel" : "") +
       (reading ? " reading" : "") + (failed ? " failed" : "") + (q && c.kind === "question" && isDraft(P.id, q.id) ? " draft" : "");
     d.dataset.kind = c.kind; d.style.cssText = pct(c.box);
-    const label = failed ? (c.kind === "question" && q ? `Q${q.q_no ?? "?"} · not read` : `${c.kind} · not read`)
-      : c.kind === "question" && q ? `Q${q.q_no ?? "?"}${q.parts.length > 1 ? " part " + (q.parts.findIndex((p) => p.crop_id === c.id) + 1) : ""} · ${q.question_type}`
+    const label = failed ? (c.kind === "question" && q ? `Q${q.q_no ?? "?"} · not read` : `${kindName(c.kind)} · not read`)
+      : c.kind === "question" && q ? `Q${q.q_no ?? "?"}${q.parts.length > 1 ? " part " + (q.parts.findIndex((p) => p.crop_id === c.id) + 1) : ""} · ${TYPE_SHORT[q.question_type] || q.question_type}`
         + (isDraft(P.id, q.id) ? " · draft" : "")
-      : c.kind === "passage" ? `passage ${c.passage_id}` : c.kind;
+      : c.kind === "passage" ? `Passage ${c.passage_id}` : kindName(c.kind);
     if (failed) d.title = (c.kind === "question" ? q?.read_error : c.text) || "not read";
     if (reading && !readingSince[c.id]) readingSince[c.id] = Date.now();
     const secs = reading ? ((Date.now() - readingSince[c.id]) / 1000).toFixed(1) : "";
-    d.innerHTML = `<span class="tag">${esc(reading ? (c.kind === "question" ? `reading… ${secs} s` : `${c.kind} · reading… ${secs} s`) : label)}</span>`;
+    d.innerHTML = `<span class="tag">${esc(reading ? (c.kind === "question" ? `reading… ${secs} s` : `${kindName(c.kind)} · reading… ${secs} s`) : label)}</span>`;
     if (q) d.onclick = (e) => { if (!drawMode()) { e.stopPropagation(); select(q.id); } };
     ov.appendChild(d);
     if (q && q.id === selected && c.user_box && c.snap_notes?.length) {   // the box as the user drew it
@@ -452,9 +445,8 @@ function renderList() {
       <div class="snippet">${q.status === "reading" ? "<i>reading…</i>" : q.status === "error" ? '<i class="read-error">not read - open it to read again</i>'
         : esc(plain(qText(q)).slice(0, 220))}</div>
       <div class="qc-foot"><span class="pill ${cls}">${st}</span><span class="spacer"></span>
-        <button class="ghost" data-act="edit" title="Edit this question">✎ Edit</button>
-        <button class="ghost" data-act="test" title="${t ? "Remove from the test" : "Add to the test"}">${t ? "✓ Test" : "＋ Test"}</button>
-        <button class="danger" data-act="rm" title="Remove this question">🗑</button></div>
+        <button class="ghost${t ? " in-test" : ""}" data-act="test" title="${t ? "In the test - click to remove it" : "Add this question to the test"}">${t ? "✓ In test" : "＋ Add to test"}</button>
+        <button class="danger quiet" data-act="rm" title="Remove this question">🗑</button></div>
     </div>`;
   }).join("") || `<div class="empty">${P.questions.length
     ? (dockF === "draft" ? "No drafts. Every question you cropped is saved." : "No question matches.")
@@ -531,7 +523,7 @@ function renderDetail() {
   const q = curQ();
   showBuilder(); if (!q) return;
   const draft = isDraft(P.id, q.id);
-  $("#d-title").textContent = `Q${q.q_no ?? "?"} · page ${q.page}${q.subject ? " · " + q.subject : ""}`;
+  $("#d-title").innerHTML = `Question ${esc(q.q_no ?? "?")} <small>page ${esc(q.page)}${q.subject ? " · " + esc(q.subject) : ""}</small>`;
   const [scls, stxt] = stateOf(q);
   $("#d-state").className = "pill " + scls;
   $("#d-state").textContent = scls === "warn" && draft && q.status === "ready" ? "draft · not saved" : stxt;
@@ -539,7 +531,7 @@ function renderDetail() {
   const c = $("#d-conf");
   c.className = "pill " + (q.needs_review ? "warn" : "ok");
   c.textContent = `type ${(q.type_confidence * 100).toFixed(0)}% · OCR ${(q.ocr_confidence * 100).toFixed(0)}% · ${q.quality_flag}`;
-  const by = q.read_by ? `Read by ${q.read_by}${q.read_seconds != null ? ` in ${q.read_seconds} s` : ""}. ` : "";
+  const by = q.read_by ? `Read${q.read_seconds != null ? ` in ${q.read_seconds} s` : ""}. ` : "";
   $("#d-signals").textContent = by + (q.type_signals.length ? "Why: " + q.type_signals.join(" · ") : "");
   const snapNotes = q.parts.flatMap((p) => P.crops.find((c) => c.id === p.crop_id)?.snap_notes ?? []);
   $("#d-snap").textContent = snapNotes.length ? "Box snapped (older crop): " + [...new Set(snapNotes)].join(" · ") : "";
@@ -551,13 +543,13 @@ function renderDetail() {
     (q.diagram_paths.length ? "<h4>Diagrams</h4>" + q.diagram_paths.map(figImg).join("") : "") +
     (q.option_images.length ? "<h4>Image options</h4>" + q.option_images.map(figImg).join("") : "");
   const al = $("#d-alert"), ocr = $("#d-ocr");
-  if (q.status === "error") {               // Mathpix could not read it (no internet, key, limit ...)
-    al.innerHTML = `<div class="banner"><p class="read-error">Mathpix could not read this box: ${esc(q.read_error || "unknown error")}</p>` +
+  if (q.status === "error") {               // could not be read (no internet, key, limit ...)
+    al.innerHTML = `<div class="banner"><p class="read-error">This box could not be read: ${esc(q.read_error || "unknown error")}</p>` +
       `<button type="button" id="b-reread" class="primary">↻ Read again</button></div>`;
     $("#b-reread").onclick = () => readAgain(q);
     ocr.innerHTML = `<p class="read-error">Not read: ${esc(q.read_error || "unknown error")}</p>`;
   } else {
-    al.innerHTML = q.status === "reading" ? `<div class="banner">⏳ Mathpix is reading this box… the text appears here in a second or two.</div>`
+    al.innerHTML = q.status === "reading" ? `<div class="banner">⏳ Reading this box… the text appears here in a second or two.</div>`
       : draft ? `<div class="banner ok">${esc(by)}Check the text, options and images, fix anything that is wrong, then click <b>✓ Save question</b>.</div>` : "";
     ocr.innerHTML = q.status === "reading" ? "<i>Reading this box in the background…</i>" : esc(q.latex_text || q.text);
     typeset(ocr);
@@ -581,6 +573,7 @@ function renderDetail() {
   sv.textContent = draft ? "✓ Save question" : "✓ Save changes";
   $("#b-delete").textContent = draft ? "🗑 Discard" : "🗑 Remove";
   renderOptions();
+  syncTools();
 }
 
 function wordDiff(a, b) {
@@ -691,7 +684,7 @@ function flashBusy() {
   if (!working) setTimeout(() => (b.hidden = !working), 900);
 }
 const qurl = (suffix) => `/api/projects/${P.id}/questions/${selected}/${suffix}`;
-// Read again = the same box drawn again: a new locked crop, read by Mathpix in the background
+// Read again = the same box drawn again: a new locked crop, read in the background
 // (the old crop is kept and can be restored with undo). Only the parts that were not read.
 function readAgain(q) {
   const parts = q.parts.map((p, i) => [p, i]).filter(([p]) => p.status === "error");
@@ -705,8 +698,8 @@ const labelBody = () => ({ question_type: $("#d-qtype").value, q_no: /^\d+$/.tes
 // Save question = the edited text + the labels; a draft then goes into the Questions panel
 async function saveQuestion() {
   const q = curQ(); if (!q) return;
-  if (q.status === "reading") { toast("Wait a moment: Mathpix is still reading this box."); return; }
-  if (q.status === "error" && !(await ask("Save a box that was not read?", "Mathpix could not read this box, so its text is empty. You can click Read again first.", "Save anyway"))) return;
+  if (q.status === "reading") { toast("Wait a moment: this box is still being read."); return; }
+  if (q.status === "error" && !(await ask("Save a box that was not read?", "This box could not be read, so its text is empty. You can click Read again first.", "Save anyway"))) return;
   const qid = q.id, wasDraft = isDraft(P.id, qid), text = getEditor(), f = labelBody();
   const labelsChanged = f.question_type !== q.question_type || (f.q_no !== null && (f.q_no !== q.q_no || q.q_no_inferred)) ||
     (f.subject || null) !== (q.subject || null) || (f.passage_id || null) !== (q.passage_id || null);
@@ -731,7 +724,7 @@ $("#d-crops").addEventListener("click", async (e) => {
     act(() => api(`/api/projects/${P.id}/questions/${selected}/parts/${i}`, { method: "DELETE" }));
 });
 $("#b-undo").onclick = () => act(() => api(qurl("undo"), { method: "POST" }));
-$("#b-reset").onclick = async () => { if (await ask("Reset to what Mathpix read?", "The text and diagram go back to the original reading.", "Reset", true)) act(() => api(qurl("reset"), { method: "POST" })); };
+$("#b-reset").onclick = async () => { if (await ask("Reset to the original reading?", "The text and diagram go back to the original reading.", "Reset", true)) act(() => api(qurl("reset"), { method: "POST" })); };
 async function removeQuestion(qid) {
   const q = P.questions.find((x) => x.id === qid); if (!q) return;
   const draft = isDraft(P.id, qid);
@@ -752,7 +745,7 @@ $("#d-diagram-file").onchange = (e) => {
   e.target.value = "";
 };
 $("#btn-verify").onclick = async () => {
-  if (await act(() => api(`/api/projects/${P.id}/verify`, { method: "POST" }), "Checking…")) toast("Round-trip check done - see the result above the paper.", "ok");
+  if (await act(() => api(`/api/projects/${P.id}/verify`, { method: "POST" }), "Checking…")) toast("Crop check done - see the result above the paper.", "ok");
 };
 $("#btn-export").addEventListener("click", async (e) => {
   const n = P ? draftsOf(P.id).length : 0;
@@ -773,8 +766,31 @@ function onToolChange() {
   if (pending && !pending.adjust && drawMode() && drawMode() !== pending.mode) {
     pending.mode = drawMode(); renderPage(); renderPendingPanel();
   }
+  syncTools();
 }
 $("#draw-kind").onchange = onToolChange;
+// The tool buttons above the paper; the hidden <select id="draw-kind"> keeps the current tool.
+// Tools that add to the selected question (part, diagram, ...) start from the question panel
+// or a key, and show as a chip next to the buttons while they are on.
+function syncTools() {
+  const m = drawMode();
+  $$("#tools [data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === m));
+  $("#tool-more-btn").classList.toggle("on", m === "section" || m === "header");
+  const chip = $("#tool-chip");
+  chip.hidden = !NEEDS_Q.includes(m);
+  if (!chip.hidden) {
+    const q = curQ(), qn = q ? `Q${q.q_no ?? "?"}` : "the selected question";
+    chip.firstElementChild.textContent = m === "recrop" ? `Drawing a new box for ${qn}` : m === "part" ? `Drawing the next part of ${qn}` : `Drawing: ${kindName(m).toLowerCase()} for ${qn}`;
+  }
+}
+function setTool(m) { $("#draw-kind").value = m; onToolChange(); }
+$("#tools").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tool]"); if (!b) return;
+  setTool(b.dataset.tool);
+  $("#tool-more").open = false;
+});
+$("#tool-chip-x").onclick = () => setTool("");
+document.addEventListener("click", (e) => { if (!e.target.closest("#tool-more")) $("#tool-more").open = false; });
 document.addEventListener("keydown", (e) => {
   if ($("#review").hidden || !$("#runner").hidden || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
   if ($("#chem-dlg").classList.contains("open") || document.querySelector("dialog[open]")) return;
@@ -820,8 +836,8 @@ function renderPendingPanel() {
   $("#pend-title").textContent = title;
   $("#pend-ok").innerHTML = `${esc(btn)} <kbd>Enter</kbd>`;
   $("#pend-hint").textContent = read
-    ? `Drag the corners or edges on the paper to fit it exactly, or drag the box to move it. Nothing is sent to Mathpix (≈ ₹${MX?.price_inr ?? "0.17"} per read) until you click "${btn.replace("✓ ", "")}".`
-    : "Drag the corners or edges on the paper to fit it exactly. It is cut from the page as it is (not sent to Mathpix).";
+    ? `Drag the corners or edges on the paper to fit it exactly, or drag the box to move it. Nothing is sent for reading (≈ ₹${MX?.price_inr ?? "0.17"} per read) until you click "${btn.replace("✓ ", "")}".`
+    : "Drag the corners or edges on the paper to fit it exactly. It is cut from the page as it is (not sent for reading).";
   drawPendCanvas();
 }
 function drawPending() {
@@ -896,7 +912,7 @@ async function commitPending() {
     if (r.question && mode === "question") { setDraft(P.id, r.question.id, true); subTab("question"); }
     if (r.question) selected = r.question.id;
     if (mode === "passage" && r.crop?.passage_id) $("#cur-passage").dataset.next = r.crop.passage_id;
-  }, mode === "question" ? "Sending to Mathpix…" : "Saving…");
+  }, mode === "question" ? "Sending for reading…" : "Saving…");
   if (!ok) setPending(pd);                  // keep the box so it can be tried again
   else if (mode !== "question") toast(`${pendInfo(pd)[0]} added.`, "ok");
 }
@@ -910,6 +926,8 @@ $("#b-adjust").onclick = () => {
 };
 $("#b-addpart").onclick = () => { $("#draw-kind").value = "part"; onToolChange(); toast("Draw a box around the next part (another column or page), then ✓."); };
 $("#b-adddiag").onclick = () => { $("#draw-kind").value = "diagram"; onToolChange(); toast("Draw a box around the diagram on the paper, then ✓."); };
+$("#b-addtable").onclick = () => { setTool("table"); toast("Draw a box around the table on the paper, then ✓."); };
+$("#b-addoptimg").onclick = () => { setTool("option_image"); toast("Draw a box around the image option on the paper, then ✓."); };
 
 let start = null, rubber = null, drag = null;
 const ov = $("#overlay");
@@ -1022,7 +1040,7 @@ function renderOptions() {
     <div class="answer-line"><b>Correct answer:</b> <span id="ans-show">${esc((a.keys || []).join(", ") || "not set")}</span>
       <input id="ans-text" type="text" placeholder="or type it, e.g. 2.5" value="${esc(a.text || "")}" size="16">
       <span class="hint">Saved in this browser; used to score the test.</span></div>
-    ${OPT.none ? `<p class="hint">No options like (A) (B) (C) (D) were found in the text. Add them below, or type them on the Question tab.</p>` : ""}
+    ${OPT.none ? `<p class="hint">No options like (A) (B) (C) (D) were found in the text. Add them below, or type them on the Text tab.</p>` : ""}
     <label class="field block">Question (without the options)<textarea id="opt-stem" class="opt-stem" spellcheck="false">${esc(OPT.stem)}</textarea></label>
     ${OPT.opts.map((o, i) => `<div class="opt-row${(a.keys || []).includes(optKey(o.label)) ? " correct" : ""}" data-i="${i}">
       <label class="ans" title="correct answer"><input type="${multi ? "checkbox" : "radio"}" name="opt-ans" value="${esc(optKey(o.label))}" ${(a.keys || []).includes(optKey(o.label)) ? "checked" : ""}></label>
@@ -1176,7 +1194,7 @@ async function openChem(f) {
   const smi = f.smiles || crop.smiles_suggested || "";
   $("#chem-smiles").value = smi;
   $("#chem-msg").textContent = crop.smiles_suggested && !f.smiles
-    ? `Suggested by Mathpix - check it, then "Use in editor".` : "";
+    ? `Suggested by the reader - check it, then "Use in editor".` : "";
   $("#chem-clear").hidden = !f.smiles;
   drawSmiles(smi);
   showChem(true);
@@ -1218,11 +1236,11 @@ $("#chem-use").onclick = async () => {
 };
 $("#chem-recog").onclick = async () => {
   const msg = $("#chem-msg");
-  msg.textContent = "Mathpix is reading the drawing…";
+  msg.textContent = "Reading the drawing…";
   try {
     const r = await api(`/api/projects/${P.id}/crops/${chemFig.crop_id}/recognise`, { method: "POST" });
     $("#chem-smiles").value = r.smiles; drawSmiles(r.smiles);
-    msg.textContent = `Read by Mathpix. Check it, then "Use in editor".`;
+    msg.textContent = `Read. Check it, then "Use in editor".`;
   } catch (e) { msg.textContent = e.message; }
 };
 $("#chem-save").onclick = async () => {

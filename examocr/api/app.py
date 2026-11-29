@@ -35,7 +35,9 @@ async def lifespan(_app):
 
 
 mimetypes.add_type("application/wasm", ".wasm")     # Ketcher's chemistry engine (Windows lacks it)
-app = FastAPI(title="Exam paper OCR", lifespan=lifespan)
+# No /docs, /redoc or /openapi.json: the endpoint descriptions name the reading service,
+# which clients are not shown.
+app = FastAPI(title="Exam paper OCR", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class QuietShutdown:
@@ -119,8 +121,8 @@ def version():
     return {"stale": _code_fingerprint() != STARTED_WITH}
 
 
-@app.get("/api/mathpix")
-def mathpix_status():
+@app.get("/api/reader")
+def reader_status():
     """Fast reading: is a Mathpix key set, and this month's images / cost / limit (no key shown)."""
     from ..ingest import soffice
     from ..usage import status

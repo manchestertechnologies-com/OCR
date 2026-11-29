@@ -727,7 +727,7 @@ def suggest_structure(pid: str, cid: str) -> dict:
     c, _ = _figure_crop(pr, cid)
     img = load_png(project_dir(pid) / (c.clean_path or c.path))
     if not usage.can_spend():
-        raise RuntimeError("this month's Mathpix limit is reached")
+        raise RuntimeError("this month's reading limit is reached")
     try:
         r = mathpix.read_image(img, smiles=True)
     except mathpix.MathpixError as e:
@@ -749,7 +749,7 @@ def suggest_structure(pid: str, cid: str) -> dict:
         c.suggest_conf = round(conf, 3)
         save(pr)
     if mol is None:
-        raise ValueError("Mathpix could not read the drawing as a molecule - draw it in the structure editor")
+        raise ValueError("the drawing could not be read as a molecule - draw it in the structure editor")
     return {"smiles": chem.canonical_smiles(mol), "molfile": chem.molfile(mol), "confidence": round(conf, 3)}
 
 

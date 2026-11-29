@@ -65,7 +65,7 @@ class PartAnalysis:
     layout: str = ""             # text laid out as on the page, {{fig:n}} = graphics[n-1]
     latex: str = ""              # the same text with formulas as LaTeX $...$ ("" = same as text)
     layout_latex: str = ""       # the same layout with formulas as LaTeX
-    read_by: str = "this computer"   # "Mathpix" | "this computer" (tests' offline stand-in)
+    read_by: str = "this computer"   # "online" (Mathpix) | "this computer" (tests' offline stand-in)
 
 
 def analyze_part(original: np.ndarray, page: int, box: Box, find_graphics: bool = True) -> PartAnalysis:
@@ -88,11 +88,9 @@ def _analyze_mathpix(original: np.ndarray, page: int, box: Box, find_graphics: b
     cfg = settings()
     mcfg = cfg.get("mathpix", {}) or {}
     if mathpix.credentials() is None:
-        raise mathpix.MathpixError('no Mathpix key set - in PowerShell: setx MATHPIX_APP_ID "..." '
-                                   'and setx MATHPIX_APP_KEY "..."')
+        raise mathpix.MathpixError('reading is not set up on this server (no API key)')
     if not usage.can_spend():
-        raise mathpix.MathpixError("this month's Mathpix limit is reached "
-                                   "(mathpix: monthly_limit_usd in configs/default.yaml)")
+        raise mathpix.MathpixError("this month's reading limit is reached")
     original = paper_only(original)
     box = box.clip(original.shape[1], original.shape[0])
     img = cut(original, box)
@@ -173,7 +171,7 @@ def _analyze_mathpix(original: np.ndarray, page: int, box: Box, find_graphics: b
     return PartAnalysis(page=page, box=box, image=img, text=text, confidence=round(r.confidence, 4),
                         source_type="handwritten" if r.handwritten else "printed", blur=blur, quality_flag=flag,
                         q_no=q_no, graphics=graphics, edge_warnings=warnings, layout=layout,
-                        latex=latex, layout_latex=layout_latex, read_by="Mathpix")
+                        latex=latex, layout_latex=layout_latex, read_by="online")
 
 
 FIG_RE_ANY = re.compile(r"\{\{fig:\d+\}\}")

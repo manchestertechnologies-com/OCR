@@ -167,7 +167,7 @@ def read_image(img: np.ndarray, timeout_s: float = 15.0, smiles: bool = True, _p
     _post: test hook (url, headers, body, timeout) -> (status, json)."""
     cred = credentials()
     if cred is None:
-        raise MathpixError("no Mathpix key set (MATHPIX_APP_ID / MATHPIX_APP_KEY)")
+        raise MathpixError("reading is not set up on this server (no API key)")
     src, scale = encode(img)
     headers = {"app_id": cred[0], "app_key": cred[1], "Content-type": "application/json"}
     body = request_body(src, smiles)
@@ -175,15 +175,20 @@ def read_image(img: np.ndarray, timeout_s: float = 15.0, smiles: bool = True, _p
     status, data = (_post or _http_post)(API, headers, body, timeout_s)
     secs = time.perf_counter() - t0
     if status == 401 or status == 403:
-        raise MathpixError("the Mathpix key was refused - check MATHPIX_APP_ID / MATHPIX_APP_KEY")
+        raise MathpixError("the reading API key was refused")
     if status == 429:
-        raise MathpixError("Mathpix rate limit reached - try again in a moment")
+        raise MathpixError("too many reads at once - try again in a moment")
     if status >= 400 or not isinstance(data, dict):
-        raise MathpixError(f"Mathpix error (HTTP {status})")
+        raise MathpixError(f"reading failed (HTTP {status})")
     if data.get("error"):
         info = data.get("error_info") or {}
-        raise MathpixError(f"Mathpix: {info.get('message') or data['error']}")
+        raise MathpixError(f"reading failed: {_unbranded(info.get('message') or data['error'])}")
     return parse_response(data, scale, img.shape[1], img.shape[0], secs)
+
+
+def _unbranded(msg) -> str:
+    """The service's own error text, without its name (the page never names the service)."""
+    return re.sub(r"(?i)mathpix", "reader", str(msg))
 
 
 def _http_post(url: str, headers: dict, body: dict, timeout_s: float) -> tuple[int, dict | None]:
@@ -191,9 +196,9 @@ def _http_post(url: str, headers: dict, body: dict, timeout_s: float) -> tuple[i
     try:
         r = httpx.post(url, headers=headers, json=body, timeout=timeout_s)
     except httpx.TimeoutException:
-        raise MathpixError(f"Mathpix did not answer within {timeout_s:.0f} s") from None
+        raise MathpixError(f"the reader did not answer within {timeout_s:.0f} s") from None
     except httpx.HTTPError as e:
-        raise MathpixError(f"cannot reach Mathpix (no internet?): {type(e).__name__}") from None
+        raise MathpixError(f"cannot reach the reader (no internet?): {type(e).__name__}") from None
     try:
         return r.status_code, r.json()
     except ValueError:

@@ -61,10 +61,6 @@
         </label>
         <p class="hint">You crop each question, diagram or passage yourself after upload. The app reads
           exactly what is inside your box: text, formulas and the drawings in it.</p>
-        <p class="reader-line">⚡ Every box is read by <b>Mathpix</b> (online): about <b>1–3 s</b> per question,
-          ≈ <b id="rc-price">₹0.17</b> each. Only the boxes you draw are sent, never the whole page.</p>
-        <p id="mathpix-status" class="hint"></p>
-        <p class="hint">A PDF or the original image works best. Screenshots and compressed photos lose detail.</p>
         <button type="submit" class="primary big">Upload paper</button>
       </form>
       <div id="progress" hidden>
@@ -96,12 +92,15 @@
         <span id="r-status" class="pill"></span>
       </div>
       <span class="spacer"></span>
-      <label class="field small">Subject <select id="cur-subject"><option value="">auto</option></select></label>
-      <label class="field small">Passage <select id="cur-passage"><option value="">none</option></select></label>
       <span id="read-queue" class="pill warn" hidden></span>
       <span id="busy" class="busy" hidden>Saving…</span>
-      <button id="btn-verify" class="ghost" title="Check that every crop matches the original page">Round-trip check</button>
-      <a id="btn-export" class="button primary" title="Download questions (JSON, HTML, Word) and all images">Export ZIP</a>
+      <div class="defaults" title="Applied to the next question boxes you draw">
+        <span class="cap">New questions</span>
+        <label class="field small">Subject <select id="cur-subject"><option value="">auto</option></select></label>
+        <label class="field small">Passage <select id="cur-passage"><option value="">none</option></select></label>
+      </div>
+      <button id="btn-verify" class="ghost" title="Round-trip check: confirm every crop matches the original page, pixel for pixel">✓ Verify crops</button>
+      <a id="btn-export" class="button primary" title="Download questions (JSON, HTML, Word) and all images as a ZIP">⬇ Export</a>
     </div>
     <div id="rt-report" class="banner" hidden></div>
 
@@ -121,7 +120,21 @@
             <button id="zoom-in" title="Zoom in (+)">+</button>
             <button id="zoom-fit" title="Fit width (0)">Fit</button>
           </div>
-          <label class="field small tool">Tool
+          <div class="tools" id="tools" role="toolbar" aria-label="Drawing tool">
+            <button data-tool="" title="Select: click a box to open it (Esc)">☝ Select</button>
+            <button data-tool="question" title="Draw a box around a new question (Q)">✂ Question</button>
+            <button data-tool="passage" title="Draw a passage shared by several questions (A)">¶ Passage</button>
+            <details class="tool-more" id="tool-more">
+              <summary id="tool-more-btn" title="More box types">More ▾</summary>
+              <div class="menu">
+                <button data-tool="section">§ Section heading <kbd>S</kbd></button>
+                <button data-tool="header">ℹ Header / instructions <kbd>H</kbd></button>
+              </div>
+            </details>
+          </div>
+          <span id="tool-chip" class="tool-chip" hidden><span></span>
+            <button class="link" id="tool-chip-x" title="Stop (Esc)">✕</button></span>
+          <label class="tool-select" hidden>Tool
             <select id="draw-kind" title="What the next box you draw is">
               <option value="question">✂ New question (Q)</option>
               <option value="part">➕ Next part of selected question (P)</option>
@@ -145,22 +158,24 @@
             </div>
           </div>
         </div>
-        <p class="hint viewer-hint" title="Keys: Q question · P next part · D diagram · T table · I image option · A passage · S section · H header · M redraw box · Esc select · ←/→ page · +/− zoom · Ctrl+wheel zoom">
-          Drag a box around a question → adjust its corners → <b>✓ Read</b> (Enter) · click a box to open it ·
-          <b>Q P D T I A M</b> tools · <b>Esc</b> select · <b>←/→</b> page · <b>+/−</b> zoom</p>
+        <p class="hint viewer-hint">
+          <span>Drag on the page to draw a box, then click <b>✓ Read</b>. Click any box to open it.</span>
+          <span class="keys" title="Q question · P next part · D diagram · T table · I image option · A passage · S section · H header · M redraw box · Esc select · ←/→ page · +/− zoom · Ctrl+wheel zoom">⌨ Shortcuts</span></p>
       </section>
 
       <!-- ---------------- right: the question builder -->
       <section class="pane builder">
         <div id="b-empty" class="builder-empty">
-          <h3>Question builder</h3>
+          <div class="empty-ico">✂</div>
+          <h3>Build a question</h3>
+          <p class="hint">Four quick steps, all on the paper to the left.</p>
           <ol class="steps">
-            <li><b>Draw a box</b> around a question on the paper.</li>
+            <li><b>Draw a box</b> around a question.</li>
             <li><b>Adjust</b> it by dragging its corners or edges.</li>
-            <li>Click <b>✓ Read</b>: text, formulas, options and images appear here.</li>
-            <li>Check and fix them, then <b>Save question</b>. It goes to the <b>Questions</b> panel below.</li>
+            <li>Click <b>✓ Read</b>. The text, formulas, options and images appear here.</li>
+            <li>Check them, then click <b>Save question</b>.</li>
           </ol>
-          <p class="hint">Click a saved question below (or a box on the paper) to edit it.</p>
+          <p class="hint">To edit a saved question, click its card below or its box on the paper.</p>
         </div>
 
         <div id="b-pending" hidden>
@@ -180,41 +195,42 @@
             <h3 id="d-title"></h3>
             <span id="d-state" class="pill"></span>
             <span id="d-type" class="pill"></span>
-            <span id="d-conf" class="pill"></span>
           </div>
           <ul id="d-reasons" class="reasons"></ul>
           <div id="d-alert"></div>
 
-          <div class="crop-block">
+          <details class="crop-block" id="crop-block" open>
+            <summary>From the paper</summary>
             <div id="d-crops"></div>
             <div class="crop-actions">
               <button id="b-adjust" class="ghost small" title="Adjust this question's box on the paper and read it again">⤧ Adjust box</button>
-              <button id="b-addpart" class="ghost small" title="The question continues in another column or page">➕ Add part</button>
-              <button id="b-adddiag" class="ghost small" title="Draw a diagram the reader missed">▧ Add diagram</button>
+              <button id="b-addpart" class="ghost small" title="The question continues in another column or page (P)">＋ Part</button>
+              <button id="b-adddiag" class="ghost small" title="Draw a diagram that was missed (D)">＋ Diagram</button>
+              <button id="b-addtable" class="ghost small" title="Draw a table for this question (T)">＋ Table</button>
+              <button id="b-addoptimg" class="ghost small" title="Draw an option that is an image (I)">＋ Image option</button>
             </div>
-          </div>
+          </details>
 
           <div class="labels">
             <label class="field">Q no <input type="text" id="d-qno" size="4" inputmode="numeric"></label>
             <label class="field">Type <select id="d-qtype"></select></label>
-            <label class="field">Subject <input type="text" id="d-subject" size="12" list="subjects-list"></label>
+            <label class="field">Subject <input type="text" id="d-subject" size="12" list="subjects-list" placeholder="e.g. Physics"></label>
             <datalist id="subjects-list"></datalist>
             <label class="field">Passage <select id="d-passage"><option value="">none</option></select></label>
           </div>
 
           <div class="subtabs" role="tablist">
-            <button class="subtab active" data-sub="question">Question</button>
+            <button class="subtab active" data-sub="question">Text</button>
             <button class="subtab" data-sub="options">Options <span id="opt-count" class="count"></span></button>
-            <button class="subtab" data-sub="figures">Images &amp; structures <span id="fig-count" class="count"></span></button>
-            <button class="subtab" data-sub="read">Mathpix reading</button>
+            <button class="subtab" data-sub="figures">Images <span id="fig-count" class="count"></span></button>
+            <button class="subtab" data-sub="read">Original</button>
             <button class="subtab" data-sub="details">Details</button>
           </div>
 
           <div class="subpanel" data-sub="question">
-            <p class="hint">Type to fix the text. Drag an image with the mouse to move it.
-              Formulas go between $ signs, e.g. <code>$x^2$</code>.</p>
+            <p class="hint">Fix any mistakes below. Formulas go between $ signs, e.g. <code>$x^2$</code>. Drag an image to move it.</p>
             <div id="d-text" class="editor" contenteditable="true" spellcheck="false"></div>
-            <h4>Preview <span class="hint">(as it will print)</span></h4>
+            <h4>Preview</h4>
             <div id="d-preview" class="preview math"></div>
             <div id="d-diff" class="diff"></div>
           </div>
@@ -237,22 +253,23 @@
           </div>
 
           <div class="subpanel" data-sub="read" hidden>
-            <p class="hint">Exactly what Mathpix read (locked original). Your editable copy is on the Question tab.</p>
+            <p class="hint">Exactly what was read from the box (locked original). Your editable copy is on the Text tab.</p>
             <div id="d-ocr" class="ocr math"></div>
           </div>
 
           <div class="subpanel" data-sub="details" hidden>
+            <p><span id="d-conf" class="pill"></span></p>
             <p id="d-signals" class="signals"></p>
             <p id="d-snap" class="signals"></p>
             <dl id="d-fields"></dl>
           </div>
 
           <div class="builder-actions">
-            <button id="b-undo" class="ghost" title="Undo the last change">↶ Undo</button>
-            <button id="b-reset" class="ghost" title="Back to what Mathpix read">Reset</button>
-            <button id="b-delete" class="danger">🗑 Remove</button>
+            <button id="b-undo" class="ghost icon" title="Undo the last change">↶ Undo</button>
+            <button id="b-reset" class="ghost icon" title="Back to the original reading">⟲ Reset</button>
+            <button id="b-delete" class="danger quiet">🗑 Remove</button>
             <span class="spacer"></span>
-            <button id="b-labels" class="ghost" title="Save only the labels (number, type, subject, passage)">Save labels</button>
+            <button id="b-labels" class="link" title="Save only the labels (number, type, subject, passage)">Save labels only</button>
             <button id="b-save" class="primary">✓ Save question</button>
           </div>
         </div>
@@ -262,7 +279,7 @@
     <!-- ---------------- bottom: saved questions -->
     <section class="dock" id="dock">
       <div class="dock-head">
-        <button id="dock-toggle" class="ghost small" title="Show / hide">▾</button>
+        <button id="dock-toggle" class="ghost small icon" title="Show / hide the questions">▾</button>
         <h3>Questions</h3>
         <span id="q-count" class="count"></span>
         <div class="seg filter" id="q-filter">

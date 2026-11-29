@@ -63,7 +63,7 @@ def test_fast_reads_text_diagram_and_options(fast):
     q = _draw(pr.id, Q3_BOX)
     took = time.perf_counter() - t
     assert len(calls) == 1                                       # one request per box
-    assert q["read_by"] == "Mathpix"
+    assert q["read_by"] == "online"
     assert q["q_no"] == 3 and len(q["options"]) == 4
     assert "find the direction of the force on the block" in q["text"]
     assert "cdn.mathpix.com" not in q["text"] + q["display_text"]   # Mathpix's own image links dropped
@@ -97,9 +97,9 @@ def test_formulas_and_smiles_suggestion(fast):
 
 
 @pytest.mark.parametrize("problem, reason", [
-    ("offline", "cannot reach Mathpix"),
+    ("offline", "cannot reach the reader"),
     ("refused", "key was refused"),
-    ("no_key", "no Mathpix key"),
+    ("no_key", "not set up"),
     ("limit", "limit is reached"),
 ])
 def test_not_read_box_says_why_then_reads_again(fast, monkeypatch, problem, reason):
@@ -112,7 +112,7 @@ def test_not_read_box_says_why_then_reads_again(fast, monkeypatch, problem, reas
     pr, state, calls = fast
     good = state["answer"]
     if problem == "offline":
-        state["answer"] = mathpix.MathpixError("cannot reach Mathpix (no internet?): ConnectError")
+        state["answer"] = mathpix.MathpixError("cannot reach the reader (no internet?): ConnectError")
     elif problem == "refused":
         state["status"], state["answer"] = 401, {"error": "Invalid credentials"}
     elif problem == "no_key":
@@ -127,7 +127,7 @@ def test_not_read_box_says_why_then_reads_again(fast, monkeypatch, problem, reas
     monkeypatch.setattr(mathpix, "credentials", lambda: ("id", "key"))
     monkeypatch.setitem(settings()["mathpix"], "monthly_limit_usd", 20)
     again = store.recrop(pr.id, q["id"], Box(**q["parts"][0]["box"]), 0)   # what Read again sends
-    assert again.status == "ready" and again.read_by == "Mathpix" and again.q_no == 3
+    assert again.status == "ready" and again.read_by == "online" and again.q_no == 3
     assert again.read_error is None and len(again.diagram_paths) == 1
 
 
@@ -155,7 +155,7 @@ def test_background_fast_box(fast):
     assert q["status"] == "reading"
     assert worker.wait_idle(timeout=30)
     done = next(x for x in store.load(pr.id).questions if x.id == q["id"])
-    assert done.status == "ready" and done.read_by == "Mathpix" and done.q_no == 3
+    assert done.status == "ready" and done.read_by == "online" and done.q_no == 3
 
 
 def test_drawings_left_out_of_the_text_are_still_figures(fast):
@@ -218,8 +218,8 @@ def test_recognise_structure_with_mathpix(fast):
     state["answer"] = {"text": "no structure here", "confidence": 0.1, "line_data": []}
     with pytest.raises(ValueError, match="structure editor"):
         store.suggest_structure(pr.id, cid)
-    state["answer"] = mathpix.MathpixError("cannot reach Mathpix (no internet?): ConnectError")
-    with pytest.raises(RuntimeError, match="cannot reach Mathpix"):
+    state["answer"] = mathpix.MathpixError("cannot reach the reader (no internet?): ConnectError")
+    with pytest.raises(RuntimeError, match="cannot reach the reader"):
         store.suggest_structure(pr.id, cid)
 
 
@@ -275,7 +275,7 @@ def test_api_upload_and_status(tmp_data, tmp_path, monkeypatch):
     from examocr.ocr import mathpix
     monkeypatch.setattr(mathpix, "credentials", lambda: None)
     with TestClient(app) as c:
-        st = c.get("/api/mathpix").json()
+        st = c.get("/api/reader").json()
         assert st["configured"] is False and "limit_inr" in st and "word_upload" in st
         img = make(tmp_path / "u.png").read_bytes()
         r = c.post("/api/projects", data={"exam": "NEET"}, files={"file": ("u.png", img, "image/png")})

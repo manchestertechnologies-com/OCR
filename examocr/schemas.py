@@ -136,7 +136,7 @@ class QuestionPart(BaseModel):
     latex_text: str = ""
     layout_latex: str = ""
     status: str = "ready"              # reading (background OCR still running) | ready | error
-    read_by: str = ""                  # "Mathpix" | "this computer"
+    read_by: str = ""                  # "online" (Mathpix) | "this computer"
     ocr_confidence: float = 0.0
     source_type: str = "printed"
     blur_score: float = 0.0
@@ -166,7 +166,7 @@ class QuestionRecord(BaseModel):
     text_edited: Optional[str] = None          # the reviewer's copy (LaTeX source, [diagram n])
     # reading happens in the background: "reading" until the OCR result is in
     status: str = "ready"                      # reading | ready | error
-    read_by: str = ""                          # "Mathpix" | "this computer" | both (multi-part)
+    read_by: str = ""                          # "online" (Mathpix) | "this computer" | both (multi-part)
     read_error: Optional[str] = None
     read_seconds: Optional[float] = None
     options: list[str] = Field(default_factory=list)
