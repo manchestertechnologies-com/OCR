@@ -82,6 +82,7 @@ function ask(title, text = "", ok = "OK", danger = false) {
 const VIEWS = { papers: "#home", build: "#review", bank: "#bank", test: "#test" };
 let view = "papers";
 function showView(v) {
+  if (v !== view) window.scrollTo(0, 0);               // each tab opens at its top
   view = v;
   for (const [k, sel] of Object.entries(VIEWS)) $(sel).hidden = k !== v;
   $$(".tab").forEach((t) => { t.classList.toggle("active", t.dataset.tab === v); t.setAttribute("aria-selected", t.dataset.tab === v); });
@@ -453,7 +454,7 @@ function renderList() {
     : "No questions yet. Draw a box around a question on the paper, click ✓ Read, then Save question."}</div>`;
   if (html !== lastListHTML) {
     $("#q-list").innerHTML = html; lastListHTML = html;
-    if (flashCard) { $(`.q-card[data-q="${flashCard}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); flashCard = null; }
+    flashCard = null;                     // the card flashes once in the Questions panel below
   }
 }
 $("#only-review").onchange = renderList;
@@ -471,7 +472,9 @@ $("#q-list").onclick = async (e) => {
   if (a === "rm") return removeQuestion(qid);
   if (a === "test") { toggleTest(P.id, qid); renderList(); return; }
   await select(qid);
-  if (a === "edit") { subTab("question"); $("#d-text").focus(); }
+  if (selected !== qid) return;                       // kept unsaved changes on the open question
+  window.scrollTo({ top: 0, behavior: "smooth" });    // back up to the paper and the builder
+  if (a === "edit") { subTab("question"); $("#d-text").focus({ preventScroll: true }); }
 };
 $("#dock-toggle").onclick = () => { const c = $("#dock").classList.toggle("collapsed"); LS.set("dock", c); };
 if (LS.get("dock", false)) $("#dock").classList.add("collapsed");
@@ -488,8 +491,14 @@ async function select(qid) {
   const q = P.questions.find((x) => x.id === qid);
   if (q && q.page !== page) { page = q.page; $("#page-select").value = page; }
   renderPage(); renderList(); renderDetail();
-  $("#overlay .box.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  $(`.q-card[data-q="${qid}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  scrollPaperTo($("#overlay .box.sel"));
+}
+// show a box inside the paper pane only - never scroll the whole page
+function scrollPaperTo(el) {
+  if (!el) return;
+  const sc = $("#page-scroll"), r = el.getBoundingClientRect(), s = sc.getBoundingClientRect();
+  if (r.top < s.top || r.bottom > s.bottom) sc.scrollTop += r.top - s.top - 40;
+  if (r.left < s.left || r.right > s.right) sc.scrollLeft += r.left - s.left - 40;
 }
 window.addEventListener("beforeunload", (e) => { if (view === "build" && dirty()) { e.preventDefault(); e.returnValue = ""; } });
 
@@ -792,7 +801,7 @@ $("#tools").addEventListener("click", (e) => {
 $("#tool-chip-x").onclick = () => setTool("");
 document.addEventListener("click", (e) => { if (!e.target.closest("#tool-more")) $("#tool-more").open = false; });
 document.addEventListener("keydown", (e) => {
-  if ($("#review").hidden || !$("#runner").hidden || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
+  if ($("#review").hidden || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
   if ($("#chem-dlg").classList.contains("open") || document.querySelector("dialog[open]")) return;
   const k = e.key.toLowerCase();
   if (pending && k === "enter") { e.preventDefault(); commitPending(); return; }
@@ -1039,7 +1048,7 @@ function renderOptions() {
   box.innerHTML = `
     <div class="answer-line"><b>Correct answer:</b> <span id="ans-show">${esc((a.keys || []).join(", ") || "not set")}</span>
       <input id="ans-text" type="text" placeholder="or type it, e.g. 2.5" value="${esc(a.text || "")}" size="16">
-      <span class="hint">Saved in this browser; used to score the test.</span></div>
+      <span class="hint">Saved in this browser; printed in the answer key.</span></div>
     ${OPT.none ? `<p class="hint">No options like (A) (B) (C) (D) were found in the text. Add them below, or type them on the Text tab.</p>` : ""}
     <label class="field block">Question (without the options)<textarea id="opt-stem" class="opt-stem" spellcheck="false">${esc(OPT.stem)}</textarea></label>
     ${OPT.opts.map((o, i) => `<div class="opt-row${(a.keys || []).includes(optKey(o.label)) ? " correct" : ""}" data-i="${i}">
@@ -1387,8 +1396,8 @@ function renderTestList() {
 function renderPaper(key = false) {
   const items = testItems().filter((x) => x.q);
   const total = items.reduce((a, x) => a + marksOf(x), 0);
-  let html = `<div class="paper-head"><img src="/static/logo.png" alt=""><div><h2>${esc(T.title || "Untitled test")}</h2>
-      <div class="hint">Manchester Technologies</div></div></div>
+  const title = String(T.title || "").trim();             // no title typed: no heading at all
+  let html = (title ? `<div class="paper-head"><h2>${esc(title)}</h2></div>` : "") + `
     <div class="paper-meta"><span>Time: ${esc(T.duration)} min</span><span>Questions: ${items.length}</span><span>Maximum marks: ${total}</span></div>
     ${T.instr ? `<div class="paper-instr">${esc(T.instr)}</div>` : ""}`;
   if (key) html += `<h3>Answer key</h3><div class="key">${items.map((x, i) => { const a = answerOf(x.pid, x.qid);
@@ -1426,119 +1435,6 @@ $("#test-print-key").onclick = async () => {
   window.addEventListener("afterprint", () => renderPaper(), { once: true });
   window.print();
 };
-
-// ---- take the test: one question at a time, timer, palette, score from the answer key
-let R = null;
-$("#test-start").onclick = () => {
-  const items = testItems().filter((x) => x.q && x.q.status === "ready");
-  if (!items.length) { toast("Add questions to the test first (Question bank → ＋ Add to test).", "bad"); return; }
-  R = { items: items.map((x) => ({ ...x, parsed: parseOptions(qText(x.q)) })), i: 0, ans: {}, mark: {}, end: Date.now() + Math.max(1, +T.duration || 60) * 60000, done: false };
-  $("#runner").hidden = false; document.body.style.overflow = "hidden";
-  clearInterval(R.timer); R.timer = setInterval(tickRunner, 1000);
-  renderRunner();
-};
-function tickRunner() {
-  if (!R || R.done) return;
-  const left = Math.max(0, Math.round((R.end - Date.now()) / 1000)), el = $("#run-timer");
-  if (el) { el.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`; el.classList.toggle("low", left < 60); }
-  if (!left) { toast("Time is up - the test was submitted.", "bad"); finishRunner(); }
-}
-function renderRunner() {
-  if (R.done) return renderResult();
-  const x = R.items[R.i], n = R.items.length, opts = x.parsed?.opts || [], given = R.ans[R.i] || [];
-  const multi = x.q.question_type === "multi_correct" || x.q.multi_answer, figs = figMap(x.q);
-  const answered = Object.values(R.ans).filter((a) => a?.length && a.some((v) => String(v).trim())).length;
-  $("#runner").innerHTML = `
-    <div class="runner-top"><img src="/static/logo.png" width="34" height="34" alt=""><span>${esc(T.title || "Test")}</span>
-      <span class="timer" id="run-timer"></span><button class="primary" data-run="submit">Submit test</button>
-      <button class="ghost small" data-run="quit">Exit</button></div>
-    <div class="runner-body">
-      <div class="runner-q"><div class="card">
-        <div class="builder-head"><h3>Question ${R.i + 1} of ${n}</h3><span class="pill gold">+${marksOf(x)}${+T.neg ? ` / −${esc(T.neg)}` : ""}</span>
-          ${multi ? '<span class="pill">one or more answers</span>' : ""}</div>
-        <div class="qtext math">${mathHTMLp(stripNo(x.parsed ? x.parsed.stem : qText(x.q)), figs, x.pid)}</div>
-        ${opts.length ? `<div class="choices">${opts.map((o) => { const k = optKey(o.label);
-          return `<button class="choice${given.includes(k) ? " on" : ""}" data-k="${esc(k)}"><span class="cl">${esc(k)}</span><span class="math">${mathHTMLp(o.text, figs, x.pid)}</span></button>`; }).join("")}</div>`
-          : `<label class="field block" style="margin-top:14px">Your answer <input id="run-text" type="text" value="${esc(given[0] || "")}" placeholder="Type your answer" autocomplete="off"></label>`}
-        <div class="runner-nav"><button data-run="prev" ${R.i ? "" : "disabled"}>◀ Previous</button>
-          <button data-run="mark">${R.mark[R.i] ? "★ Marked for review" : "☆ Mark for review"}</button>
-          <button data-run="clear">Clear answer</button><span class="spacer"></span>
-          <button class="primary" data-run="next">${R.i < n - 1 ? "Save & next ▶" : "Save"}</button></div>
-      </div></div>
-      <aside class="palette"><b>Questions</b>
-        <div class="grid">${R.items.map((_, i) => `<button data-go="${i}" class="${R.ans[i]?.length ? "ans" : ""}${R.mark[i] ? " mark" : ""}${i === R.i ? " cur" : ""}">${i + 1}</button>`).join("")}</div>
-        <div class="legend"><span><i class="a"></i>answered</span><span><i class="m"></i>marked for review</span><span><i class="n"></i>not answered</span></div>
-        <p class="hint">${answered} of ${n} answered</p>
-        <button class="primary" data-run="submit" style="width:100%">Submit test</button></aside>
-    </div>`;
-  tickRunner();
-  typeset($(".runner-q"));
-}
-function sameSet(a, b) { const A = new Set(a.map(String)), B = new Set(b.map(String)); return A.size === B.size && [...A].every((v) => B.has(v)); }
-function isCorrect(given, a) {
-  if (a.keys?.length) return sameSet(given, a.keys);
-  const g = String(given[0] ?? "").trim().toLowerCase(), k = String(a.text ?? "").trim().toLowerCase();
-  if (!k) return null;
-  const gn = parseFloat(g), kn = parseFloat(k);
-  return !isNaN(gn) && !isNaN(kn) && /^[-+.\d\se]+$/.test(g) && /^[-+.\d\se]+$/.test(k) ? Math.abs(gn - kn) < 1e-6 * Math.max(1, Math.abs(kn)) : g === k;
-}
-function finishRunner() {
-  if (!R || R.done) return;
-  R.done = true; clearInterval(R.timer);
-  renderResult();
-}
-function renderResult() {
-  let score = 0, max = 0, right = 0, wrong = 0, skip = 0, nokey = 0;
-  const rows = R.items.map((x, i) => {
-    const given = (R.ans[i] || []).filter((v) => String(v).trim()), a = answerOf(x.pid, x.qid), m = marksOf(x);
-    max += m;
-    let res;
-    if (!given.length) { skip++; res = "not answered"; }
-    else {
-      const ok = isCorrect(given, a);
-      if (ok === null) { nokey++; res = "no answer key"; }
-      else if (ok) { right++; score += m; res = "✓ correct"; }
-      else { wrong++; score -= +T.neg || 0; res = "✗ wrong"; }
-    }
-    return `<tr><td>${i + 1}</td><td>${esc(plain(stripNo(x.parsed ? x.parsed.stem : qText(x.q))).slice(0, 90))}</td><td>${esc(given.join(", ") || "—")}</td>
-      <td>${esc((a.keys || []).join(", ") || a.text || "—")}</td><td>${res.startsWith("✓") ? `<span class="pill ok">${res}</span>` : res.startsWith("✗") ? `<span class="pill bad">${res}</span>` : `<span class="pill">${res}</span>`}</td></tr>`;
-  }).join("");
-  $("#runner").innerHTML = `
-    <div class="runner-top"><img src="/static/logo.png" width="34" height="34" alt=""><span>${esc(T.title || "Test")} · result</span>
-      <span class="spacer"></span><button class="ghost small" data-run="again">↻ Take again</button><button class="primary" data-run="quit">Close</button></div>
-    <div class="view" style="overflow:auto">
-      <div class="result-big">${stat(`${score} / ${max}`, "score", "gold")}${stat(right, "correct")}${stat(wrong, "wrong")}${stat(skip, "not answered")}${nokey ? stat(nokey, "no answer key") : ""}</div>
-      ${nokey ? `<p class="hint">Set the correct answers on each question's Options tab (Build questions) to score them.</p>` : ""}
-      <div class="card table-wrap"><table><thead><tr><th>#</th><th>Question</th><th>Your answer</th><th>Correct answer</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>
-    </div>`;
-}
-$("#runner").addEventListener("click", async (e) => {
-  if (!R) return;
-  const c = e.target.closest("[data-k]"), g = e.target.closest("[data-go]"), b = e.target.closest("[data-run]");
-  const x = R.items[R.i];
-  if (c && !R.done) {
-    const k = c.dataset.k, multi = x.q.question_type === "multi_correct" || x.q.multi_answer, cur = R.ans[R.i] || [];
-    R.ans[R.i] = multi ? (cur.includes(k) ? cur.filter((v) => v !== k) : [...cur, k]) : (cur.includes(k) ? [] : [k]);
-    renderRunner(); return;
-  }
-  if (g) { R.i = +g.dataset.go; renderRunner(); return; }
-  if (!b) return;
-  const a = b.dataset.run;
-  if (a === "prev" && R.i > 0) { R.i--; renderRunner(); }
-  if (a === "next") { if (R.i < R.items.length - 1) R.i++; renderRunner(); }
-  if (a === "mark") { R.mark[R.i] = !R.mark[R.i]; renderRunner(); }
-  if (a === "clear") { R.ans[R.i] = []; renderRunner(); }
-  if (a === "submit") {
-    const left = R.items.length - Object.values(R.ans).filter((v) => v?.length).length;
-    if (await ask("Submit the test?", left ? `${left} question${left > 1 ? "s are" : " is"} not answered.` : "All questions are answered.", "Submit")) finishRunner();
-  }
-  if (a === "again") $("#test-start").click();
-  if (a === "quit") {
-    if (!R.done && !(await ask("Exit the test?", "Your answers will be lost.", "Exit", true))) return;
-    clearInterval(R.timer); R = null; $("#runner").hidden = true; $("#runner").innerHTML = ""; document.body.style.overflow = "";
-  }
-});
-$("#runner").addEventListener("input", (e) => { if (R && e.target.id === "run-text") R.ans[R.i] = e.target.value.trim() ? [e.target.value] : []; });
 
 // ------------------------------------------------------------------ start
 route();

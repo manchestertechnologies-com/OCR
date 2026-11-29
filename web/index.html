@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GENPREP · Exam Question Builder</title>
-<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="icon" type="image/png" href="/static/logo.png?v=mf2">
 <link rel="stylesheet" href="/static/styles.css">
 <script>
   // MathJax + mhchem (offline copy in /static/vendor): $...$ inline, $$...$$ display, \ce{...} chemistry
@@ -23,7 +23,7 @@
 <!-- ============================================================== app bar -->
 <header class="appbar">
   <a class="brand" href="#/papers" title="GENPREP home">
-    <img src="/static/logo.png" alt="GENPREP logo" width="44" height="44">
+    <img src="/static/logo.png?v=mf2" alt="GENPREP logo" width="44" height="44">
     <span class="brand-text"><small>by Manchester Technologies</small></span>
   </a>
   <nav class="tabs" role="tablist" aria-label="Sections">
@@ -80,7 +80,7 @@
 <!-- ============================================================== Build questions -->
 <main id="review" class="view" hidden>
   <div id="review-empty" class="empty-state" hidden>
-    <img src="/static/logo.png" alt="" width="88" height="88">
+    <img src="/static/logo.png?v=mf2" alt="" width="88" height="88">
     <h2>No paper open</h2>
     <p>Open a paper from <b>Papers</b> to start cropping its questions.</p>
     <button class="primary" data-goto="papers">Go to Papers</button>
@@ -323,7 +323,6 @@
   <div class="page-head">
     <div><h1>Test</h1><p class="sub">Choose questions, set marks and time, then print or save the test as PDF.</p></div>
     <div class="head-actions">
-      <button id="test-start" class="dark">▶ Take test</button>
       <button id="test-print" class="primary">🖨 Print / Save as PDF</button>
       <button id="test-print-key" class="ghost">Answer key</button>
     </div>
@@ -395,7 +394,6 @@
     </div>
   </form>
 </dialog>
-<div id="runner" class="runner" hidden></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>
