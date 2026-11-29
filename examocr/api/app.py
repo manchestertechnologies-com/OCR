@@ -25,40 +25,13 @@ from ..ingest import IMAGE_EXT, WORD_EXT
 from ..schemas import Box
 from ..verify import hash_check, roundtrip
 
-# Set once the saved papers are in place. Locally that is at once; with cloud storage
-# (examocr/cloud.py) it is after they are copied back, which runs in the background so the
-# server answers straight away (Render waits for that) and shows "restoring" meanwhile.
-READY = threading.Event()
-READY.set()
-
-
-def _startup() -> None:
-    from .. import cloud
-    if cloud.enabled():
-        try:
-            cloud.restore()
-        except cloud.CloudError:
-            pass                         # logged; the page shows cloud.error()
-    store.mark_interrupted()
-    store.requeue_reading()              # boxes still being read when the server stopped
-    if cloud.enabled():
-        cloud.start()
-    READY.set()
-
-
 @asynccontextmanager
 async def lifespan(_app):
-    from .. import cloud
-    if cloud.enabled():
-        READY.clear()
-        threading.Thread(target=_startup, daemon=True, name="restore").start()
-    else:
-        _startup()
+    store.mark_interrupted()
+    store.requeue_reading()              # boxes still being read when the server stopped
     from ..ocr.router import preload_models
     preload_models()
     yield
-    if cloud.enabled() and READY.is_set():
-        cloud.stop()                     # the latest changes, before the server goes
 
 
 mimetypes.add_type("application/wasm", ".wasm")     # Ketcher's chemistry engine (Windows lacks it)
@@ -100,65 +73,7 @@ class QuietShutdown:
                     pass
 
 
-RESTORING_PAGE = b"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="4"><title>GENPREP - starting</title>
-<style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;background:#f4f4f2;color:#1c1b19}
-div{text-align:center}p{color:#77746d}</style></head>
-<body><div><h2>Starting up&hellip;</h2><p>Restoring your saved papers. This page refreshes by itself.</p></div></body></html>"""
-
-
-def _login_ok(scope) -> bool:
-    """HTTP Basic login, only when APP_PASSWORD is set (on the server; never locally)."""
-    import base64
-    import os
-    import secrets
-    password = os.environ.get("APP_PASSWORD")
-    if not password:
-        return True
-    user = os.environ.get("APP_USERNAME") or "admin"
-    auth = dict(scope.get("headers") or []).get(b"authorization", b"")
-    if not auth[:6].lower() == b"basic ":
-        return False
-    try:
-        got_user, _, got_pw = base64.b64decode(auth[6:].strip()).decode("utf-8").partition(":")
-    except ValueError:
-        return False
-    return (secrets.compare_digest(got_user.encode(), user.encode())
-            & secrets.compare_digest(got_pw.encode(), password.encode()))
-
-
-class Gate:
-    """Before anything else: the login (when a password is set), and while saved papers are
-    still being restored, a "starting up" answer instead of an empty app. /healthz always
-    answers, so the host sees the server as up."""
-
-    def __init__(self, inner):
-        self.inner = inner
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") == "/healthz":
-            return await self.inner(scope, receive, send)
-        if not _login_ok(scope):
-            return await _reply(send, 401, b"Login required.", b"text/plain; charset=utf-8",
-                                [(b"www-authenticate", b'Basic realm="GENPREP", charset="UTF-8"')])
-        if not READY.is_set():
-            if scope.get("path", "").startswith("/api/"):
-                return await _reply(send, 503, b'{"detail": "Starting up: restoring saved papers. Try again in a moment."}',
-                                    b"application/json", [(b"retry-after", b"5")])
-            if not scope.get("path", "").startswith("/static/"):
-                return await _reply(send, 503, RESTORING_PAGE, b"text/html; charset=utf-8", [(b"retry-after", b"5")])
-        return await self.inner(scope, receive, send)
-
-
-async def _reply(send, status: int, body: bytes, ctype: bytes, extra: list) -> None:
-    await send({"type": "http.response.start", "status": status,
-                "headers": [(b"content-type", ctype), (b"content-length", str(len(body)).encode()),
-                            (b"cache-control", b"no-store"), *extra]})
-    await send({"type": "http.response.body", "body": body})
-
-
 app.add_middleware(QuietShutdown)
-app.add_middleware(Gate)                 # added last = runs first
 WEB = ROOT / "web"
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
@@ -200,18 +115,10 @@ def favicon():
     return FileResponse(WEB / "favicon.svg", media_type="image/svg+xml")
 
 
-@app.get("/healthz", include_in_schema=False)
-def healthz():
-    """For the host's health check: no login needed, answers even while starting up."""
-    return {"ok": True, "ready": READY.is_set()}
-
-
 @app.get("/api/version")
 def version():
-    """stale = the code on disk changed since this server started: restart it.
-    storage_error = saved papers could not be loaded from cloud storage (saving is off)."""
-    from .. import cloud
-    return {"stale": _code_fingerprint() != STARTED_WITH, "storage_error": cloud.error()}
+    """stale = the code on disk changed since this server started: restart it."""
+    return {"stale": _code_fingerprint() != STARTED_WITH}
 
 
 @app.get("/api/reader")
