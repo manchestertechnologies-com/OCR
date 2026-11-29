@@ -106,8 +106,9 @@ Storage keeps the papers: Render's free server wipes its files on every restart,
 (`examocr/cloud.py`). Without the Supabase settings the app just uses the local `data/` folder.
 
 1. **Supabase** (supabase.com, free): New project -> Storage -> New bucket `genprep-data`
-   (**private**) -> Project Settings -> API: copy the **Project URL** and the **service_role**
-   secret key (keep it secret: it can read and write everything).
+   (**private**) -> Project Settings: copy the **Project URL** (Data API) and a **secret key**
+   (API Keys -> `sb_secret_...`; the older `service_role` key works too). Keep it secret: it
+   can read and write everything.
 2. **Render** (render.com): New -> **Blueprint** -> connect this GitHub repo (`render.yaml`).
    It asks for:
 

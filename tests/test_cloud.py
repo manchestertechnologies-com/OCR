@@ -77,6 +77,12 @@ KEPT = {"projects/abc123/project.json", "projects/abc123/pages/p001.png",
         "projects/abc123/source/Thermodynamics (1).pdf", "mathpix_usage.json"}
 
 
+def test_key_headers_for_new_and_old_supabase_keys():
+    assert cloud.auth_headers("sb_secret_abc") == {"apikey": "sb_secret_abc"}            # new: no Bearer
+    assert cloud.auth_headers(" eyJhbGciOi.x.y ") == {"apikey": "eyJhbGciOi.x.y",
+                                                      "Authorization": "Bearer eyJhbGciOi.x.y"}
+
+
 def test_off_without_settings(monkeypatch):
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_SERVICE_KEY", raising=False)

@@ -74,13 +74,20 @@ def _root() -> Path:
     return store.data_dir()
 
 
+def auth_headers(key: str) -> dict:
+    """New Supabase secret keys (sb_secret_...) are not JWTs: they go in `apikey` only - sent as
+    a Bearer token too, Supabase answers "Invalid JWT". The older service_role key (a JWT,
+    eyJ...) goes in both."""
+    key = key.strip()
+    return {"apikey": key} if key.startswith("sb_") else {"apikey": key, "Authorization": f"Bearer {key}"}
+
+
 def _http(method: str, path: str, *, content: bytes | None = None, json_body=None,
           headers: dict | None = None, timeout: float = 120.0) -> tuple[int, bytes]:
     """One Supabase Storage request -> (status, body). Replaced by a fake in the tests."""
     import httpx
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ["SUPABASE_SERVICE_KEY"]
-    h = {"Authorization": f"Bearer {key}", "apikey": key, **(headers or {})}
+    base = os.environ["SUPABASE_URL"].strip().rstrip("/")
+    h = {**auth_headers(os.environ["SUPABASE_SERVICE_KEY"]), **(headers or {})}
     try:
         r = httpx.request(method, f"{base}/storage/v1/object/{path}", content=content, json=json_body,
                           headers=h, timeout=timeout)
