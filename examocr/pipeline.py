@@ -90,6 +90,10 @@ def _run(pr: Project, progress) -> None:
         blur, flag, _ = page_quality(img)
         info = PageInfo(page=i, width=img.shape[1], height=img.shape[0], path=rel, sha256=sha,
                         blur_score=blur, quality_flag=flag)
+        try:
+            store.save_page_views(pr.id, i, img)      # light copies for the browser (made now: page in memory)
+        except Exception:
+            log.exception("page %d: view images not made now - made when first shown", i)
         if auto:
             wc = make_working_copy(img)
             lay = analyze_page(wc, i)

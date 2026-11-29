@@ -281,7 +281,9 @@ function scheduleReadPoll() {
   }
   b.hidden = !busy;
   b.textContent = n > 1 ? `⏳ reading ${n} boxes in the background…` : "⏳ reading in the background…";
-  if (busy) readTimer = setTimeout(refreshReading, 300);   // the text arrives in ~1-3 s
+  // the text arrives in ~1-3 s; each check sends the whole paper's data, so not more often
+  // than once a second (on a small online server, checking every 0.3 s slowed the reading)
+  if (busy) readTimer = setTimeout(refreshReading, 1000);
 }
 async function refreshReading() {
   if (!P) return;
@@ -339,7 +341,7 @@ function qByCropMap() {
 function renderPage() {
   const pg = pageInfo(); if (!pg) return;
   const img = $("#page-img");
-  const src = `/api/projects/${P.id}/file/${pg.path}`;
+  const src = `/api/projects/${P.id}/view/${pg.page}`;   // JPEG of the page; crops are cut from the PNG
   if (img.getAttribute("src") !== src) img.src = src;
   const ov = $("#overlay"); ov.innerHTML = "";
   const pct = (b) => pctOf(b, pg);
@@ -388,7 +390,7 @@ function renderThumbs() {
   const counts = {};
   P.questions.forEach((q) => q.parts.forEach((pt) => (counts[pt.page] = (counts[pt.page] || 0) + 1)));
   const html = P.pages.map((pg) => `<button class="thumb${pg.page === page ? " active" : ""}" data-page="${pg.page}" title="Page ${pg.page}">` +
-    `<img loading="lazy" src="/api/projects/${P.id}/file/${pg.path}" alt=""><span>${pg.page}</span>${counts[pg.page] ? `<i>${counts[pg.page]}</i>` : ""}</button>`).join("");
+    `<img loading="lazy" src="/api/projects/${P.id}/view/${pg.page}?thumb=1" alt=""><span>${pg.page}</span>${counts[pg.page] ? `<i>${counts[pg.page]}</i>` : ""}</button>`).join("");
   if (html !== lastThumbs) { $("#thumbs").innerHTML = html; lastThumbs = html; }
 }
 $("#thumbs").addEventListener("click", (e) => { const t = e.target.closest(".thumb"); if (t) goPage(+t.dataset.page); });

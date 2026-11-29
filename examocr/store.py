@@ -4,6 +4,7 @@ data/projects/<id>/
   project.json
   source/<uploaded file>
   pages/page_001.png          locked original pages
+  views/page_001.jpg          what the browser shows (+ _thumb.jpg); crops never use these
   crops/...png                locked original crops
   edits/...png                edited diagram copies (never overwrite originals)
 """
@@ -241,6 +242,46 @@ def page_image(pid: str, page: PageInfo) -> np.ndarray:
         while len(_PAGES) > 3:
             _PAGES.popitem(last=False)
     return img
+
+
+VIEW_QUALITY = 85                      # JPEG: looks the same on screen, ~1/4 of the PNG
+THUMB_WIDTH = 240
+_VIEWS_LOCK = threading.Lock()
+
+
+def _view_path(pid: str, page_no: int, thumb: bool) -> Path:
+    return project_dir(pid) / "views" / f"page_{page_no:03d}{'_thumb' if thumb else ''}.jpg"
+
+
+def save_page_views(pid: str, page_no: int, img: np.ndarray) -> None:
+    """What the browser shows for a page: the same pixels as a JPEG (~1 MB instead of a ~3.5 MB
+    PNG - over the internet that is the difference) and a 240-px thumbnail (~20 KB). Display
+    only: every crop is still cut from the locked lossless original on the server."""
+    import cv2
+    h, w = img.shape[:2]
+    small = (cv2.resize(img, (THUMB_WIDTH, max(1, round(h * THUMB_WIDTH / w))), interpolation=cv2.INTER_AREA)
+             if w > THUMB_WIDTH else img)
+    for thumb, im in ((False, img), (True, small)):
+        ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, VIEW_QUALITY])
+        if not ok:
+            raise IOError(f"JPEG encode failed for page {page_no}")
+        path = _view_path(pid, page_no, thumb)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_bytes(buf.tobytes())
+        os.replace(tmp, path)
+
+
+def page_view(pid: str, page_no: int, thumb: bool = False) -> Path:
+    """The JPEG (or thumbnail) of a page - made at upload; papers uploaded before views existed
+    get theirs on first use, one page at a time (each needs the full page in memory)."""
+    path = _view_path(pid, page_no, thumb)
+    if not path.is_file():
+        with _VIEWS_LOCK:
+            if not path.is_file():
+                page = _page(load(pid), page_no)
+                save_page_views(pid, page_no, load_png(project_dir(pid) / page.path))
+    return path
 
 
 def ensure_clean(pid: str) -> bool:

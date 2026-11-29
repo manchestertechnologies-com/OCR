@@ -207,6 +207,17 @@ def project_file(pid: str, rel: str):
     return FileResponse(path)
 
 
+@app.get("/api/projects/{pid}/view/{page_no}")
+def page_view(pid: str, page_no: int, thumb: bool = False):
+    """A page as the browser shows it: a JPEG (~1 MB) or a thumbnail (~20 KB) instead of the
+    ~3.5 MB lossless PNG. Pages never change after upload, so the browser keeps them a day."""
+    try:
+        path = store.page_view(pid, page_no, thumb)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "page not found") from None
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
 class TextEdit(BaseModel):
     text: str | None
 
