@@ -1,0 +1,29 @@
+# Render Blueprint: in Render choose New -> Blueprint and pick this repository.
+# Render then asks for each value marked "sync: false" - they are kept in Render, never in git.
+services:
+  - type: web
+    name: genprep-ocr
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # the login for the site
+      - key: APP_USERNAME
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
+      # reads the questions
+      - key: MATHPIX_APP_ID
+        sync: false
+      - key: MATHPIX_APP_KEY
+        sync: false
+      # keeps the papers (Supabase -> Project Settings -> API)
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: genprep-data

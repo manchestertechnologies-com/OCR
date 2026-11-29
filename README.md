@@ -98,6 +98,36 @@ structure editor ~0.1-0.2 s (Ketcher is loaded in the background a few seconds a
 opens); saving a structure ~0.4 s (Ketcher ~0.35 s + RDKit ~0.05 s); 3D view ~0.4 s.
 **Reading** a question (Mathpix) takes about 1-3 s and runs in the background.
 
+## Deploy online (Render + Supabase, free)
+
+**Render** runs the app (the `Dockerfile`, with LibreOffice for Word uploads). **Supabase**
+Storage keeps the papers: Render's free server wipes its files on every restart, deploy and
+15-minute idle sleep, so the app copies `data/` up every ~15 s and back when it starts
+(`examocr/cloud.py`). Without the Supabase settings the app just uses the local `data/` folder.
+
+1. **Supabase** (supabase.com, free): New project -> Storage -> New bucket `genprep-data`
+   (**private**) -> Project Settings -> API: copy the **Project URL** and the **service_role**
+   secret key (keep it secret: it can read and write everything).
+2. **Render** (render.com): New -> **Blueprint** -> connect this GitHub repo (`render.yaml`).
+   It asks for:
+
+   | Setting | Value |
+   |---|---|
+   | `APP_USERNAME`, `APP_PASSWORD` | the login for the site (anyone without it gets nothing) |
+   | `MATHPIX_APP_ID`, `MATHPIX_APP_KEY` | the Mathpix key |
+   | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | from step 1 |
+
+3. Apply. The first build takes several minutes; then open `https://<name>.onrender.com` and log in.
+   Every push to `main` deploys again.
+
+Free-plan limits: after 15 min without visitors the server sleeps, and the next visit takes
+~1 min plus the time to copy the papers back ("Starting up..." page). 512 MB memory: very
+large Word/PDF files may fail. Supabase free: 1 GB (~20-40 papers), files over 50 MB are not
+kept, and the project pauses after a week without use - resume it in the Supabase dashboard,
+then restart the Render service (a red banner on the page says when papers could not be
+loaded; nothing is overwritten then). Up to ~15 s of the very latest edits can be lost if the
+server stops abruptly.
+
 ## Using the web app
 
 1. **Upload** a PDF, Word file, scan or photo and choose the exam. The pages load in a few

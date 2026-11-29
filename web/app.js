@@ -113,10 +113,14 @@ $(".brand").onclick = (e) => { e.preventDefault(); go("papers"); };
 // Warn when the server runs older Python code than what is on disk (it loads code once at
 // start; this page is re-read every time). A server too old to know /api/version is stale too.
 async function checkStale() {
-  let stale;
-  try { const r = await fetch("/api/version"); stale = !r.ok || (await r.json()).stale; }
-  catch { return; }                                     // server unreachable: other errors show
+  let stale, storageErr = null;
+  try {
+    const r = await fetch("/api/version"), j = r.ok ? await r.json() : {};
+    stale = !r.ok || j.stale; storageErr = j.storage_error || null;
+  } catch { return; }                                   // server unreachable: other errors show
   $("#stale").hidden = !stale;
+  $("#storage-err").hidden = !storageErr;               // saved papers not loaded: new work is not kept
+  $("#storage-err").textContent = storageErr || "";
 }
 
 let PAPERS = [];

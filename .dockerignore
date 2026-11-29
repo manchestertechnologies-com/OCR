@@ -1,0 +1,21 @@
+# Never put keys or local papers into the server image
+.git
+.env
+.env.*
+!.env.example
+configs/secrets.yaml
+data/projects/*
+data/uploads/*
+data/samples/*
+data/mathpix_usage.json
+!data/**/.gitkeep
+
+# Rebuilt / downloaded inside the image, or not needed there
+.venv*/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+web/vendor/
+models/*.pt
+models/*.joblib
+training/runs/
