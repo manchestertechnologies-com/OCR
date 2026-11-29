@@ -7,6 +7,7 @@ render_dpi (>=300). Nothing is ever upscaled, sharpened or compressed.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Iterator
 
 import cv2
 import pymupdf as fitz
@@ -19,14 +20,24 @@ WORD_EXT = {".docx", ".doc", ".odt", ".rtf"}
 
 
 def load_pages(path: str | Path) -> list[np.ndarray]:
+    """Every page at once. A 300-DPI A4 page is ~26 MB in memory: for whole papers on a small
+    server use open_pages, which holds one page at a time."""
+    return list(open_pages(path)[1])
+
+
+def open_pages(path: str | Path) -> tuple[int, Iterator[np.ndarray]]:
+    """(number of pages, the pages one by one) - each page is made only when it is asked for."""
     path = Path(path)
     ext = path.suffix.lower()
-    if ext == ".pdf":
-        return _load_pdf(path)
     if ext in WORD_EXT:                 # Word: converted to PDF by LibreOffice, then the PDF path
-        return _load_pdf(word_to_pdf(path))
+        path, ext = word_to_pdf(path), ".pdf"
+    if ext == ".pdf":
+        with fitz.open(str(path)) as doc:
+            n = doc.page_count
+        return n, _iter_pdf(path)
     if ext in IMAGE_EXT:
-        return _load_image(path)
+        frames = _load_image(path)
+        return len(frames), iter(frames)
     raise ValueError(f"Unsupported file type: {ext}")
 
 
@@ -78,18 +89,18 @@ def _load_image(path: Path) -> list[np.ndarray]:
     return [img]
 
 
-def _load_pdf(path: Path) -> list[np.ndarray]:
+def _iter_pdf(path: Path) -> Iterator[np.ndarray]:
     dpi = int(settings()["render_dpi"])
-    pages: list[np.ndarray] = []
     with fitz.open(str(path)) as doc:
         for page in doc:
             img = _native_scan_image(doc, page)
             if img is None:
                 pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
-                arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, 3)
+                arr = np.frombuffer(pix.samples_mv, dtype=np.uint8).reshape(pix.h, pix.w, 3)  # no copy
                 img = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
-            pages.append(img)
-    return pages
+                del arr, pix
+            fitz.TOOLS.store_shrink(100)     # empty MuPDF's image cache (up to 256 MB otherwise)
+            yield img
 
 
 def _native_scan_image(doc: fitz.Document, page: fitz.Page) -> np.ndarray | None:

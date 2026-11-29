@@ -16,13 +16,17 @@ def blur_score(img: np.ndarray) -> float:
     g = _gray(img)
     if g.size == 0:
         return 0.0
-    lap = cv2.Laplacian(g, cv2.CV_64F)
-    ink = g < 200
-    if ink.sum() > 200:
+    # 16-bit is exact here (the 3x3 Laplacian of 8-bit pixels stays within +-1020) and a quarter
+    # of the memory of 64-bit floats: a 300-DPI page is 70 MB as float64. meanStdDev measures
+    # under a mask without copying the pixels out.
+    lap = cv2.Laplacian(g, cv2.CV_16S if g.dtype == np.uint8 else cv2.CV_64F)
+    ink = (g < 200).view(np.uint8)
+    mask = None
+    if cv2.countNonZero(ink) > 200:
         # Measure around ink only (dilate so edges are included).
-        mask = cv2.dilate(ink.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
-        return float(lap[mask].var())
-    return float(lap.var())
+        mask = cv2.dilate(ink, np.ones((5, 5), np.uint8))
+    _, std = cv2.meanStdDev(lap, mask=mask)
+    return float(std[0, 0]) ** 2
 
 
 def regional_blur(img: np.ndarray, grid: int = 4) -> list[list[float]]:
@@ -40,7 +44,8 @@ def regional_blur(img: np.ndarray, grid: int = 4) -> list[list[float]]:
 
 
 def contrast(img: np.ndarray) -> float:
-    return float(_gray(img).std())
+    _, std = cv2.meanStdDev(_gray(img))      # numpy's .std() makes a float64 copy of the page
+    return float(std[0, 0])
 
 
 def page_quality(img: np.ndarray) -> tuple[float, str, list[str]]:

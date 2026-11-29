@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import threading
 import traceback
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from . import store
 from .analyze import assemble_question
 from .config import exam_profile, settings
 from .crop import save_png
-from .ingest import load_pages
+from .ingest import open_pages
 from .layout import analyze_page
 from .preprocess import WorkingCopy, make_working_copy
 from .quality import page_quality
@@ -49,7 +50,17 @@ def create_project(src: Path, exam: str, mode: str = "manual", script: str = "au
     return pr
 
 
+_ONE_AT_A_TIME = threading.Lock()
+
+
 def run(pid: str, progress=None) -> Project:
+    """Turn the upload into page images. One paper at a time: two uploads at once would need
+    twice the memory (a small server has 512 MB); the second waits, shown as "queued"."""
+    with _ONE_AT_A_TIME:
+        return _run_one(pid, progress)
+
+
+def _run_one(pid: str, progress=None) -> Project:
     pr = store.load(pid)
     try:
         _run(pr, progress or (lambda msg, frac: None))
@@ -65,14 +76,15 @@ def _run(pr: Project, progress) -> None:
     d = store.project_dir(pr.id)
     src = next((d / "source").iterdir())
     progress("loading pages", 0.02)
-    originals = load_pages(src)
+    n_pages, pages = open_pages(src)
     auto = pr.mode == "auto"
+    originals: list[np.ndarray] = []     # auto mode only: the web app (manual) keeps one page at a time
     wcs: list[WorkingCopy] = []
     layouts = []
-    for i, img in enumerate(originals, start=1):
+    for i, img in enumerate(pages, start=1):
         share = 0.45 if auto else 0.95
-        progress(f"page {i}/{len(originals)}: quality check" + (" + layout" if auto else ""),
-                 0.05 + share * (i - 1) / len(originals))
+        progress(f"page {i}/{n_pages}: quality check" + (" + layout" if auto else ""),
+                 0.05 + share * (i - 1) / n_pages)
         rel = f"pages/page_{i:03d}.png"
         sha = save_png(img, d / rel)
         blur, flag, _ = page_quality(img)
@@ -81,11 +93,13 @@ def _run(pr: Project, progress) -> None:
         if auto:
             wc = make_working_copy(img)
             lay = analyze_page(wc, i)
+            originals.append(img)
             wcs.append(wc)
             layouts.append(lay)
             info.skew_deg, info.columns = wc.skew_deg, lay.columns
         pr.pages.append(info)
         store.save(pr)
+        del img                          # manual: this page is on disk now - free it before the next
 
     if auto:
         _auto_crop(pr, originals, wcs, layouts, progress)

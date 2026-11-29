@@ -52,6 +52,7 @@ def main(argv=None):
         return 0
     if a.cmd == "serve":
         import uvicorn
+        _hand_back_freed_memory()
         print(f"Open http://{a.host}:{a.port} in your browser. Press Ctrl+C to stop.", file=sys.stderr)
         try:
             # Ctrl+C: a crop still being read is given 3 s, then the server stops (the crops
@@ -61,6 +62,21 @@ def main(argv=None):
             pass
         print("Server stopped.", file=sys.stderr)
         return 0
+
+
+def _hand_back_freed_memory() -> None:
+    """Linux servers (e.g. Render, 512 MB): page images are handed back to the system as soon as
+    they are freed. By default glibc keeps freed blocks of up to 32 MB for reuse - a 300-DPI
+    page is ~26 MB - and gives every thread its own pool, so the server's memory only grows."""
+    if not sys.platform.startswith("linux"):
+        return
+    import ctypes
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallopt(-3, 1 << 20)        # M_MMAP_THRESHOLD: blocks over 1 MB are returned when freed
+        libc.mallopt(-8, 2)              # M_ARENA_MAX: 2 pools instead of 8 per CPU
+    except (OSError, AttributeError):
+        pass
 
 
 if __name__ == "__main__":
